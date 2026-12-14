@@ -1,9 +1,14 @@
+import { signInAnonymously } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
   collection,
   doc,
   getDoc,
   getDocs,
+  setDoc,
+  addDoc,
+  deleteDoc,
   getCountFromServer,
+  serverTimestamp,
   query,
   where,
   orderBy,
@@ -25,6 +30,14 @@ import { formatFirebaseError, formatTimestamp } from "./utils.js";
 
 const COMMUNITY_INITIAL_LIMIT = 100;
 const PAGE_SIZE = 24;
+const COMMENT_NAME_KEY = "cct_comment_name_v1";
+const REACTION_OPTIONS = [
+  { key: "heart", glyph: "❤️", label: "Love" },
+  { key: "tree", glyph: "🎄", label: "Festive" },
+  { key: "sparkle", glyph: "✨", label: "Sparkle" },
+  { key: "santa", glyph: "🎅", label: "Jolly" },
+  { key: "star", glyph: "⭐", label: "Star" }
+];
 
 const snowCanvas = document.getElementById("snowCanvas");
 const snowToggleBtn = document.getElementById("snowToggleBtn");
@@ -52,6 +65,16 @@ const lightboxWish = document.getElementById("lightboxWish");
 const lightboxDate = document.getElementById("lightboxDate");
 const closeLightboxBtn = document.getElementById("closeLightboxBtn");
 
+const reactionBar = document.getElementById("reactionBar");
+const reactionStatus = document.getElementById("reactionStatus");
+const commentCountVal = document.getElementById("commentCountVal");
+const commentsList = document.getElementById("commentsList");
+const commentForm = document.getElementById("commentForm");
+const commentNameInput = document.getElementById("commentNameInput");
+const commentTextInput = document.getElementById("commentTextInput");
+const commentError = document.getElementById("commentError");
+const postCommentBtn = document.getElementById("postCommentBtn");
+
 const communityCtx = communityTreeCanvas.getContext("2d");
 
 const state = {
@@ -64,7 +87,9 @@ const state = {
   galleryHasMore: false,
   galleryLoading: false,
   galleryInitialized: false,
-  myUid: null
+  myUid: null,
+  activeSubmissionId: null,
+  myReaction: null
 };
 
 function showBanner(msg, type = "info") {
@@ -90,15 +115,209 @@ function setActiveTab(tab) {
   }
 }
 
+async function ensureSignedIn() {
+  if (!isConfigured) {
+    throw new Error("Connect Firebase in firebase-config.js to react or comment.");
+  }
+  if (auth.currentUser) return auth.currentUser;
+  const cred = await signInAnonymously(auth);
+  state.myUid = cred.user.uid;
+  return cred.user;
+}
+
+function renderReactionBar(counts, myEmoji) {
+  reactionBar.replaceChildren();
+  for (const opt of REACTION_OPTIONS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "reaction-btn";
+    btn.setAttribute("aria-pressed", String(myEmoji === opt.key));
+    btn.setAttribute("aria-label", `${opt.label} (${counts[opt.key] || 0})`);
+
+    const glyphSpan = document.createElement("span");
+    glyphSpan.textContent = opt.glyph;
+    glyphSpan.setAttribute("aria-hidden", "true");
+
+    const countSpan = document.createElement("span");
+    countSpan.textContent = String(counts[opt.key] || 0);
+
+    btn.append(glyphSpan, countSpan);
+    btn.addEventListener("click", () => handleReactionClick(opt.key));
+    reactionBar.appendChild(btn);
+  }
+}
+
+function renderComments(comments) {
+  commentCountVal.textContent = String(comments.length);
+  commentsList.replaceChildren();
+
+  if (comments.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "comment-empty";
+    empty.textContent = "No comments yet — be the first to leave a holiday note!";
+    commentsList.appendChild(empty);
+    return;
+  }
+
+  const currentUid = auth.currentUser?.uid || null;
+  for (const c of comments) {
+    const item = document.createElement("div");
+    item.className = "comment-item";
+
+    const header = document.createElement("div");
+    header.className = "comment-header";
+
+    const author = document.createElement("span");
+    author.className = "comment-author";
+    author.textContent = c.name || "Visitor";
+
+    const meta = document.createElement("div");
+    meta.className = "comment-meta";
+
+    const dateSpan = document.createElement("span");
+    dateSpan.textContent = formatTimestamp(c.createdAt);
+    meta.appendChild(dateSpan);
+
+    if (currentUid && c.uid === currentUid) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "comment-delete-btn";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        delBtn.disabled = true;
+        try {
+          await deleteDoc(
+            doc(db, "submissions", state.activeSubmissionId, "comments", c.id)
+          );
+          await loadSocialForSubmission(state.activeSubmissionId);
+        } catch (err) {
+          commentError.textContent = formatFirebaseError(err);
+          commentError.classList.remove("hidden");
+          delBtn.disabled = false;
+        }
+      });
+      meta.appendChild(delBtn);
+    }
+
+    header.append(author, meta);
+
+    const textEl = document.createElement("p");
+    textEl.className = "comment-text";
+    textEl.textContent = c.text || "";
+
+    item.append(header, textEl);
+    commentsList.appendChild(item);
+  }
+}
+
+async function loadSocialForSubmission(submissionId) {
+  const zeroCounts = { heart: 0, tree: 0, sparkle: 0, santa: 0, star: 0 };
+  state.myReaction = null;
+  commentError.classList.add("hidden");
+
+  if (!submissionId || !isConfigured) {
+    renderReactionBar(zeroCounts, null);
+    reactionStatus.textContent = isConfigured ? "" : "Demo mode";
+    renderComments([]);
+    return;
+  }
+
+  reactionStatus.textContent = "Loading reactions...";
+  try {
+    const [reactSnap, commentSnap] = await Promise.all([
+      getDocs(collection(db, "submissions", submissionId, "reactions")),
+      getDocs(
+        query(
+          collection(db, "submissions", submissionId, "comments"),
+          orderBy("createdAt", "asc"),
+          limit(50)
+        )
+      )
+    ]);
+
+    if (state.activeSubmissionId !== submissionId) return;
+
+    const counts = { ...zeroCounts };
+    const currentUid = auth.currentUser?.uid || null;
+    let myEmoji = null;
+
+    for (const d of reactSnap.docs) {
+      const emoji = d.data().emoji;
+      if (Object.hasOwn(counts, emoji)) {
+        counts[emoji] += 1;
+      }
+      if (currentUid && d.id === currentUid) {
+        myEmoji = emoji;
+      }
+    }
+
+    state.myReaction = myEmoji;
+    renderReactionBar(counts, myEmoji);
+    reactionStatus.textContent = myEmoji
+      ? "Click your reaction again to remove it."
+      : "Tap an emoji to react!";
+
+    const comments = commentSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderComments(comments);
+  } catch (err) {
+    renderReactionBar(zeroCounts, null);
+    reactionStatus.textContent = formatFirebaseError(err);
+  }
+}
+
+async function handleReactionClick(emojiKey) {
+  const submissionId = state.activeSubmissionId;
+  if (!submissionId) return;
+
+  reactionStatus.textContent = "Saving reaction...";
+  for (const btn of reactionBar.querySelectorAll("button")) {
+    btn.disabled = true;
+  }
+
+  try {
+    const user = await ensureSignedIn();
+    const reactionRef = doc(db, "submissions", submissionId, "reactions", user.uid);
+    if (state.myReaction === emojiKey) {
+      await deleteDoc(reactionRef);
+    } else {
+      await setDoc(reactionRef, {
+        emoji: emojiKey,
+        updatedAt: serverTimestamp()
+      });
+    }
+    await loadSocialForSubmission(submissionId);
+  } catch (err) {
+    reactionStatus.textContent = err?.code
+      ? formatFirebaseError(err)
+      : err?.message || "Could not save reaction.";
+  } finally {
+    for (const btn of reactionBar.querySelectorAll("button")) {
+      btn.disabled = false;
+    }
+  }
+}
+
 async function openLightbox(item) {
+  const submissionId = item.id || item.uid || null;
+  state.activeSubmissionId = submissionId;
+
   lightboxTitle.textContent = item.name || "Anonymous Decorator";
   lightboxWish.textContent = item.message ? `“${item.message}”` : "";
   lightboxDate.textContent = item.createdAt
     ? `Posted ${formatTimestamp(item.createdAt)}`
     : "";
   lightboxImg.src = "";
+
+  const savedName =
+    localStorage.getItem(COMMENT_NAME_KEY) || getLocalSubmission()?.name || "";
+  if (savedName && !commentNameInput.value) {
+    commentNameInput.value = savedName.slice(0, 30);
+  }
+
   lightboxModal.hidden = false;
   closeLightboxBtn.focus();
+
+  loadSocialForSubmission(submissionId);
 
   try {
     const canvas = await composeTreeWithLayers([item.layer]);
@@ -360,15 +579,69 @@ findMyTreeBtn.addEventListener("click", handleFindMyTree);
 
 closeLightboxBtn.addEventListener("click", () => {
   lightboxModal.hidden = true;
+  state.activeSubmissionId = null;
 });
 lightboxModal.addEventListener("click", (ev) => {
   if (ev.target === lightboxModal) {
     lightboxModal.hidden = true;
+    state.activeSubmissionId = null;
   }
 });
 window.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !lightboxModal.hidden) {
     lightboxModal.hidden = true;
+    state.activeSubmissionId = null;
+  }
+});
+
+commentForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  commentError.classList.add("hidden");
+
+  const submissionId = state.activeSubmissionId;
+  if (!submissionId) return;
+
+  const cleanName = commentNameInput.value.trim().slice(0, 30);
+  const cleanText = commentTextInput.value.trim().slice(0, 200);
+
+  if (!cleanName) {
+    commentError.textContent = "Please enter your name.";
+    commentError.classList.remove("hidden");
+    commentNameInput.focus();
+    return;
+  }
+  if (!cleanText) {
+    commentError.textContent = "Please write a comment first.";
+    commentError.classList.remove("hidden");
+    commentTextInput.focus();
+    return;
+  }
+
+  postCommentBtn.disabled = true;
+  postCommentBtn.textContent = "Posting...";
+  try {
+    const user = await ensureSignedIn();
+    await addDoc(collection(db, "submissions", submissionId, "comments"), {
+      uid: user.uid,
+      name: cleanName,
+      text: cleanText,
+      createdAt: serverTimestamp()
+    });
+    try {
+      localStorage.setItem(COMMENT_NAME_KEY, cleanName);
+    } catch {
+      // ignore storage errors
+    }
+    commentTextInput.value = "";
+    await loadSocialForSubmission(submissionId);
+  } catch (err) {
+    commentError.textContent = err?.code
+      ? formatFirebaseError(err)
+      : err?.message || "Could not post comment.";
+    commentError.classList.remove("hidden");
+  } finally {
+    postCommentBtn.disabled = false;
+    postCommentBtn.textContent = "Post Comment";
   }
 });
 

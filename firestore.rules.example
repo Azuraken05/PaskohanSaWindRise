@@ -42,10 +42,47 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
-    match /submissions/{uid} {
+    function isParentVisible(submissionId) {
+      return exists(/databases/$(database)/documents/submissions/$(submissionId))
+        && get(/databases/$(database)/documents/submissions/$(submissionId)).data.hidden == false;
+    }
+
+    match /submissions/{submissionId} {
       allow read: if (resource != null && resource.data.hidden == false) || isAdmin();
-      allow create: if isValidSubmissionCreate(uid);
+      allow create: if isValidSubmissionCreate(submissionId);
       allow update, delete: if isAdmin();
+
+      match /reactions/{reactorUid} {
+        allow read: if isParentVisible(submissionId) || isAdmin();
+        allow create, update: if isSignedIn()
+          && request.auth.uid == reactorUid
+          && isParentVisible(submissionId)
+          && request.resource.data.keys().hasOnly(['emoji', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['emoji', 'updatedAt'])
+          && request.resource.data.emoji in ['heart', 'tree', 'sparkle', 'santa', 'star']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isSignedIn() && (request.auth.uid == reactorUid || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow read: if isParentVisible(submissionId) || isAdmin();
+        allow create: if isSignedIn()
+          && isParentVisible(submissionId)
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'name', 'text', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 30
+          && request.resource.data.name.matches('.*\\S.*')
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 200
+          && request.resource.data.text.matches('.*\\S.*')
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      }
     }
 
     match /settings/{docId} {

@@ -114,14 +114,56 @@
 
   <!-- Enlarge Tree Lightbox Modal -->
   <div id="lightboxModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
-    <div class="modal-dialog">
+    <div class="modal-dialog lightbox-dialog">
       <div class="modal-header">
         <h2 id="lightboxTitle" class="modal-title"></h2>
         <button id="closeLightboxBtn" class="btn btn-sm btn-ghost" type="button" aria-label="Close preview">✕</button>
       </div>
-      <img id="lightboxImg" class="lightbox-img" alt="Enlarged decorated Christmas tree">
-      <p id="lightboxWish" class="lightbox-wish"></p>
-      <p id="lightboxDate" class="lightbox-date"></p>
+      <div class="lightbox-layout">
+        <div class="lightbox-media">
+          <img id="lightboxImg" class="lightbox-img" alt="Enlarged decorated Christmas tree">
+          <p id="lightboxWish" class="lightbox-wish"></p>
+          <p id="lightboxDate" class="lightbox-date"></p>
+        </div>
+
+        <div class="lightbox-social">
+          <div class="social-block">
+            <h3 class="social-heading">React to this Tree</h3>
+            <div id="reactionBar" class="reaction-bar" role="group" aria-label="Emoji reactions"></div>
+            <p id="reactionStatus" class="social-status"></p>
+          </div>
+
+          <div class="social-block">
+            <h3 class="social-heading">Comments (<span id="commentCountVal">0</span>)</h3>
+            <div id="commentsList" class="comments-list" aria-live="polite"></div>
+
+            <form id="commentForm" class="comment-form" novalidate>
+              <label for="commentNameInput" class="sr-only">Your name or nickname</label>
+              <input
+                id="commentNameInput"
+                class="social-input"
+                type="text"
+                maxlength="30"
+                required
+                placeholder="Your name (max 30)"
+              >
+              <label for="commentTextInput" class="sr-only">Write a comment</label>
+              <textarea
+                id="commentTextInput"
+                class="social-textarea"
+                rows="2"
+                maxlength="200"
+                required
+                placeholder="Leave a nice holiday comment (max 200)..."
+              ></textarea>
+              <div class="comment-form-footer">
+                <span id="commentError" class="social-error hidden" role="alert"></span>
+                <button id="postCommentBtn" class="btn btn-sm btn-primary" type="submit">Post Comment</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

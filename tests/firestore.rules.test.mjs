@@ -170,7 +170,81 @@ async function run() {
     );
     console.log("PASS 6: Closed event blocks new submissions; only Google admin can toggle");
 
-    // 7. Admin hide/unhide and delete, public cannot read hidden
+    // 7. Reactions: create/update/delete by owner succeeds; invalid emoji or spoofing blocked
+    await assertSucceeds(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "reactions", "bob-anon"), {
+        emoji: "heart",
+        updatedAt: serverTimestamp()
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "reactions", "bob-anon"), {
+        emoji: "star",
+        updatedAt: serverTimestamp()
+      })
+    );
+    await assertFails(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "reactions", "bob-anon"), {
+        emoji: "invalid-emoji",
+        updatedAt: serverTimestamp()
+      })
+    );
+    await assertFails(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "reactions", "alice-anon"), {
+        emoji: "tree",
+        updatedAt: serverTimestamp()
+      })
+    );
+    await assertSucceeds(
+      deleteDoc(doc(bobDb, "submissions", "alice-anon", "reactions", "bob-anon"))
+    );
+    console.log("PASS 7: Reactions rules enforced");
+
+    // 8. Comments: create & own delete allowed; blank/oversized/foreign delete blocked; admin delete allowed
+    await assertSucceeds(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "comments", "c1"), {
+        uid: "bob-anon",
+        name: "Bob",
+        text: "Love the ornaments!",
+        createdAt: serverTimestamp()
+      })
+    );
+    await assertFails(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "comments", "c2"), {
+        uid: "bob-anon",
+        name: "Bob",
+        text: "   ",
+        createdAt: serverTimestamp()
+      })
+    );
+    await assertFails(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "comments", "c3"), {
+        uid: "alice-anon",
+        name: "Bob",
+        text: "Spoofed UID",
+        createdAt: serverTimestamp()
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(aliceDb, "submissions", "alice-anon", "comments", "c1"))
+    );
+    await assertSucceeds(
+      deleteDoc(doc(bobDb, "submissions", "alice-anon", "comments", "c1"))
+    );
+    await assertSucceeds(
+      setDoc(doc(bobDb, "submissions", "alice-anon", "comments", "c4"), {
+        uid: "bob-anon",
+        name: "Bob",
+        text: "Another note",
+        createdAt: serverTimestamp()
+      })
+    );
+    await assertSucceeds(
+      deleteDoc(doc(adminDb, "submissions", "alice-anon", "comments", "c4"))
+    );
+    console.log("PASS 8: Comments rules enforced");
+
+    // 9. Admin hide/unhide and delete, public cannot read hidden
     await assertSucceeds(
       updateDoc(doc(adminDb, "submissions", "alice-anon"), { hidden: true })
     );
@@ -180,7 +254,7 @@ async function run() {
     );
     assert.equal(adminSnap.data().hidden, true);
     await assertSucceeds(deleteDoc(doc(adminDb, "submissions", "alice-anon")));
-    console.log("PASS 7: Admin hide/read/delete works and hidden docs are private");
+    console.log("PASS 9: Admin hide/read/delete works and hidden docs are private");
 
     console.log("\nAll Firestore security rules tests passed!");
   } finally {
