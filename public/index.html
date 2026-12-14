@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WindRise — Community Christmas Tree</title>
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/editor.css">
+</head>
+<body>
+  <canvas id="snowCanvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">🎄</span>
+        <span class="brand-text">
+          <span class="brand-subtitle">WindRise Server</span>
+          <h1 class="brand-title">Community Christmas Tree</h1>
+        </span>
+      </a>
+      <nav class="header-nav" aria-label="Primary navigation">
+        <a class="btn btn-sm" href="/wall">View Public Wall</a>
+        <button id="snowToggleBtn" class="btn btn-sm btn-ghost" type="button" aria-pressed="true">Snow: On</button>
+      </nav>
+    </header>
+    <div class="holiday-lights" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <main class="main-container">
+      <section class="windrise-hero" aria-label="WindRise holiday welcome">
+        <div>
+          <span class="windrise-badge">✦ WindRise Christmas Event ✦</span>
+          <h2 class="windrise-hero-title">Decorate the Great Tree of WindRise</h2>
+          <p class="windrise-hero-sub">Paint ornaments, sprinkle snow &amp; glowing lights, place stickers, and leave one holiday wish for the WindRise community.</p>
+        </div>
+        <a class="btn btn-sm" href="/wall">See Everyone's Trees →</a>
+      </section>
+
+      <div id="statusBanner" class="banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Shown when user already submitted -->
+      <section id="alreadySubmittedSection" class="card submitted-card hidden" aria-labelledby="submittedHeading">
+        <h2 id="submittedHeading">Your Ornamented Tree Is on the Wall!</h2>
+        <p id="submittedMeta"></p>
+        <img id="submittedPreviewImg" class="submitted-tree-img" alt="Your submitted Christmas tree">
+        <p id="submittedWish" class="submitted-wish"></p>
+        <a class="btn btn-primary" href="/wall">See It on the Community Wall</a>
+      </section>
+
+      <!-- Shown when event is closed and user hasn't submitted -->
+      <section id="eventClosedSection" class="card submitted-card hidden" aria-labelledby="closedHeading">
+        <h2 id="closedHeading">Submissions Are Currently Closed</h2>
+        <p>Thank you for visiting! Decorating is paused right now, but you can still explore everyone's festive trees on the wall.</p>
+        <a class="btn btn-primary" href="/wall">Visit the Public Wall</a>
+      </section>
+
+      <!-- Main Drawing Board -->
+      <div id="editorSection" class="editor-layout">
+        <section class="canvas-panel" aria-label="Christmas tree drawing canvas">
+          <div class="canvas-topbar">
+            <div class="canvas-actions">
+              <button id="undoBtn" class="btn btn-sm" type="button" disabled>Undo</button>
+              <button id="redoBtn" class="btn btn-sm" type="button" disabled>Redo</button>
+              <button id="clearBtn" class="btn btn-sm btn-danger" type="button">Clear</button>
+            </div>
+            <div class="zoom-group" role="group" aria-label="Canvas zoom controls">
+              <button id="zoomOutBtn" class="btn btn-sm btn-ghost" type="button" aria-label="Zoom out">−</button>
+              <span id="zoomLabel" class="zoom-label">100%</span>
+              <button id="zoomInBtn" class="btn btn-sm btn-ghost" type="button" aria-label="Zoom in">+</button>
+              <button id="zoomResetBtn" class="btn btn-sm btn-ghost" type="button">Reset</button>
+            </div>
+          </div>
+
+          <div id="canvasViewport" class="canvas-viewport">
+            <div id="canvasStage" class="canvas-stage">
+              <canvas id="treeBgCanvas" width="900" height="1200" aria-hidden="true"></canvas>
+              <canvas id="paintCanvas" width="900" height="1200" aria-hidden="true"></canvas>
+              <canvas
+                id="overlayCanvas"
+                width="900"
+                height="1200"
+                role="img"
+                aria-label="Christmas tree drawing surface. Use pointer or touch to paint and place stickers."
+              ></canvas>
+            </div>
+          </div>
+        </section>
+
+        <aside class="controls-panel" aria-label="Drawing tools and submission details">
+          <!-- Brushes -->
+          <section class="tool-section" aria-labelledby="toolsHeading">
+            <h2 id="toolsHeading" class="section-heading">Brushes &amp; Tools</h2>
+            <div class="tool-grid" role="group" aria-label="Drawing tool selection">
+              <button class="tool-btn" type="button" data-tool="brush" aria-pressed="true">🖌️ Paint</button>
+              <button class="tool-btn" type="button" data-tool="glitter" aria-pressed="false">✨ Glitter</button>
+              <button class="tool-btn" type="button" data-tool="snow" aria-pressed="false">❄️ Snow</button>
+              <button class="tool-btn" type="button" data-tool="lights" aria-pressed="false">💡 Lights</button>
+              <button class="tool-btn" type="button" data-tool="eraser" aria-pressed="false">🩹 Eraser</button>
+              <button class="tool-btn" type="button" data-tool="select" aria-pressed="false">🎯 Move Sticker</button>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header">
+                <label for="brushSizeInput">Brush Size</label>
+                <span id="brushSizeVal">14 px</span>
+              </div>
+              <input id="brushSizeInput" type="range" min="2" max="64" value="14">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header">
+                <label for="brushOpacityInput">Opacity</label>
+                <span id="brushOpacityVal">100%</span>
+              </div>
+              <input id="brushOpacityInput" type="range" min="10" max="100" value="100">
+            </div>
+          </section>
+
+          <!-- Colors -->
+          <section class="tool-section" aria-labelledby="colorsHeading">
+            <h2 id="colorsHeading" class="section-heading">Colors</h2>
+            <div id="swatchGrid" class="swatch-grid" role="group" aria-label="Christmas preset colors"></div>
+
+            <div class="color-custom-row">
+              <span id="colorPreviewDot" class="color-preview-dot" aria-hidden="true"></span>
+              <label for="colorPickerInput" class="sr-only">Pick a custom color</label>
+              <input id="colorPickerInput" class="color-picker-input" type="color" value="#D62828">
+              <div class="hex-input-wrap">
+                <label for="hexInput" class="sr-only">HEX color code</label>
+                <input
+                  id="hexInput"
+                  class="text-input"
+                  type="text"
+                  value="#D62828"
+                  maxlength="7"
+                  placeholder="#RRGGBB"
+                  aria-describedby="hexError"
+                >
+                <p id="hexError" class="field-error hidden" role="alert"></p>
+              </div>
+            </div>
+
+            <div class="recent-colors-wrap">
+              <span class="recent-label">Recent Colors</span>
+              <div id="recentColorsRow" class="recent-row" role="group" aria-label="Recently used colors"></div>
+            </div>
+          </section>
+
+          <!-- Stickers -->
+          <section class="tool-section" aria-labelledby="stickersHeading">
+            <h2 id="stickersHeading" class="section-heading">Stickers (Tap to Place)</h2>
+            <div id="stickerGrid" class="sticker-grid" role="group" aria-label="Christmas stickers"></div>
+
+            <div id="stickerInspector" class="sticker-inspector hidden">
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="stickerScaleInput">Sticker Size</label>
+                  <span id="stickerScaleVal">100%</span>
+                </div>
+                <input id="stickerScaleInput" type="range" min="40" max="240" value="100">
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="stickerRotateInput">Sticker Rotation</label>
+                  <span id="stickerRotateVal">0°</span>
+                </div>
+                <input id="stickerRotateInput" type="range" min="-180" max="180" value="0">
+              </div>
+
+              <div class="sticker-inspector-actions">
+                <button id="stickerDeselectBtn" class="btn btn-sm" type="button">Done</button>
+                <button id="stickerDeleteBtn" class="btn btn-sm btn-danger" type="button">Delete Sticker</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Submission Form -->
+          <section class="tool-section" aria-labelledby="submitHeading">
+            <h2 id="submitHeading" class="section-heading">Sign &amp; Submit</h2>
+            <form id="submitForm" novalidate>
+              <div class="form-field">
+                <div class="field-label-row">
+                  <label for="nameInput">Name or Nickname (required)</label>
+                  <span id="nameCounter" class="char-count">0/30</span>
+                </div>
+                <input
+                  id="nameInput"
+                  class="text-input"
+                  type="text"
+                  maxlength="30"
+                  required
+                  placeholder="e.g. Elf Mia"
+                  autocomplete="nickname"
+                >
+                <p id="nameError" class="field-error hidden" role="alert"></p>
+              </div>
+
+              <div class="form-field">
+                <div class="field-label-row">
+                  <label for="wishInput">Christmas Wish (optional)</label>
+                  <span id="wishCounter" class="char-count">0/140</span>
+                </div>
+                <textarea
+                  id="wishInput"
+                  class="textarea-input"
+                  rows="3"
+                  maxlength="140"
+                  placeholder="Warm wishes for everyone..."
+                ></textarea>
+              </div>
+
+              <button id="openPreviewBtn" class="btn btn-primary" type="submit" style="width: 100%;">
+                Preview &amp; Submit Tree
+              </button>
+            </form>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      WindRise Community Christmas Tree — May the winter breeze carry your holiday wishes.
+    </footer>
+  </div>
+
+  <!-- Clear Confirmation Modal -->
+  <div id="clearModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="clearModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="clearModalTitle" class="modal-title">Clear Your Drawing?</h2>
+      </div>
+      <p>This will erase all your brush strokes and stickers on this tree. You can still undo right after if needed.</p>
+      <div class="modal-actions">
+        <button id="cancelClearBtn" class="btn" type="button">Cancel</button>
+        <button id="confirmClearBtn" class="btn btn-danger" type="button">Yes, Clear Tree</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Preview & Confirm Submit Modal -->
+  <div id="previewModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="previewModalTitle" class="modal-title">Ready to Hang Your Tree?</h2>
+      </div>
+      <div class="once-warning">You can only submit once.</div>
+      <p id="previewSummary"></p>
+      <div class="preview-image-wrap">
+        <img id="previewTreeImg" alt="Preview of your decorated Christmas tree">
+      </div>
+      <p id="submitErrorMsg" class="field-error hidden" role="alert"></p>
+      <div class="modal-actions">
+        <button id="goBackBtn" class="btn" type="button">Go back</button>
+        <button id="confirmSubmitBtn" class="btn btn-primary" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/editor.js"></script>
+</body>
+</html>

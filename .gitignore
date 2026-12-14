@@ -1,0 +1,24 @@
+# Dependencies & local logs
+node_modules/
+*.log
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Firebase local state & project alias
+.firebase/
+.firebaserc
+
+# Confidential credentials, UIDs & live rules
+public/js/firebase-config.js
+firestore.rules
+
+# Hidden admin page & scripts (keep private)
+*azurakenadmin*
+public/azurakenadmin.html
+public/js/admin.js
+public/css/admin.css
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
